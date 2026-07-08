@@ -1,0 +1,109 @@
+@inject NavigationManager Navigation
+@using System.Security.Claims
+@inject AuthenticationStateProvider AuthStateProvider
+@inject Tradewyk.Client.Wasm.Auth.CustomAuthenticationStateProvider CustomAuth
+
+<nav class="bg-white border-b border-slate-200 sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex items-center justify-between h-16">
+            <div class="flex items-center gap-8">
+                <a href="/" class="flex items-center gap-2">
+                    <span class="text-2xl font-bold text-emerald-600">Tradewyk</span>
+                </a>
+                @if (authResolved && isAuthenticated)
+                {
+                    <div class="hidden md:flex items-center gap-6">
+                        <a href="/profile" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Profile</a>
+                        <a href="@productsUrl" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Products</a>
+                        <a href="@servicesUrl" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Services</a>
+                        <a href="/ratings" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Ratings</a>
+                        <a href="@dashUrl" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Dashboard</a>
+                    </div>
+                }
+            </div>
+            <div class="flex items-center gap-4">
+                @if (authResolved)
+                {
+                    @if (isAuthenticated)
+                    {
+                        <span class="text-sm text-slate-500">@email</span>
+                        <button @onclick="HandleLogout" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Logout</button>
+                    }
+                    else
+                    {
+                        <a href="/login" class="text-sm text-slate-600 hover:text-emerald-600 transition-colors">Login</a>
+                        <a href="/register" class="text-sm bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 transition-colors">Get Started</a>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</nav>
+
+@code {
+    private bool authResolved;
+    private bool isAuthenticated;
+    private string email = string.Empty;
+    private string dashUrl = "/home";
+    private string productsUrl = "/products";
+    private string servicesUrl = "/services";
+
+    protected override void OnInitialized()
+    {
+        AuthStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshFromProvider();
+        authResolved = true;
+    }
+
+    private async void OnAuthenticationStateChanged(Task<AuthenticationState> task)
+    {
+        await task;
+        await RefreshFromProvider();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshFromProvider()
+    {
+        // GetAuthenticationStateAsync() now returns cached state —
+        // no JS interop after the first call.
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        isAuthenticated = state.User.Identity?.IsAuthenticated == true;
+        if (isAuthenticated)
+        {
+            email = state.User.FindFirst(ClaimTypes.Email)?.Value ?? "";
+            var role = state.User.FindFirst(ClaimTypes.Role)?.Value;
+            dashUrl = role switch
+            {
+                "Admin" => "/admin/dashboard",
+                "Seller" => "/seller/dashboard",
+                "Buyer" => "/buyer/dashboard",
+                _ => "/home"
+            };
+            productsUrl = role == "Seller" ? "/seller/products" : "/products";
+            servicesUrl = role == "Seller" ? "/seller/services" : "/services";
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        Console.WriteLine("[Header] Logout clicked -- clearing token...");
+        await CustomAuth.Logout();
+        Console.WriteLine("[Header] Token cleared and auth state notified");
+
+        isAuthenticated = false;
+        email = string.Empty;
+        dashUrl = "/home";
+
+        Console.WriteLine("[Header] Navigating to /login...");
+        Navigation.NavigateTo("/login", forceLoad: false);
+    }
+
+    public void Dispose()
+    {
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+    }
+}

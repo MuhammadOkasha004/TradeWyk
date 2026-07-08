@@ -1,0 +1,113 @@
+@page "/seller/dashboard"
+@attribute [Authorize(Roles = "Seller")]
+@inject SellerDashboardService DashboardService
+@inject BookingService BookingService
+@inject ProductService ProductService
+@inject ProviderServiceService ProviderServiceService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-6xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">Seller Dashboard</h1>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse space-y-4">
+            <div class="h-32 bg-slate-100 rounded-xl"></div>
+            <div class="h-64 bg-slate-100 rounded-xl"></div>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-slate-900">@stats.TotalProducts</div>
+                <div class="text-sm text-slate-500 mt-1">Products</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-slate-900">@stats.TotalServices</div>
+                <div class="text-sm text-slate-500 mt-1">Services</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-emerald-600">@stats.PendingBookings</div>
+                <div class="text-sm text-slate-500 mt-1">Pending Requests</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-slate-900">$20</div>
+                <div class="text-sm text-slate-500 mt-1">Earnings</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            <a href="/seller/products" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">📦</div>
+                <div class="font-medium text-slate-900">My Products</div>
+            </a>
+            <a href="/seller/services" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">🔧</div>
+                <div class="font-medium text-slate-900">My Services</div>
+            </a>
+            <a href="/seller/bookings" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">📅</div>
+                <div class="font-medium text-slate-900">Booking Requests</div>
+            </a>
+            <a href="/profile" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">👤</div>
+                <div class="font-medium text-slate-900">Profile</div>
+            </a>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-6">
+            <h2 class="text-lg font-bold text-slate-900 mb-4">Recent Booking Requests</h2>
+            @if (recentRequests.Count == 0)
+            {
+                <p class="text-slate-400 text-sm">No pending requests.</p>
+            }
+            else
+            {
+                <div class="space-y-3">
+                    @foreach (var req in recentRequests)
+                    {
+                        <div class="flex items-center justify-between p-3 border border-slate-100 rounded-lg">
+                            <div>
+                                <div class="font-medium text-slate-900">@(req.ProviderService?.Service?.Name ?? req.Product?.Title ?? "Service")</div>
+                                <div class="text-sm text-slate-500">by @(req.Buyer?.FullName ?? "Buyer") on @req.BookingDate.ToShortDateString()</div>
+                            </div>
+                            <div class="flex gap-2">
+                                <button @onclick="() => UpdateBookingStatus(req.Id, BookingStatuses.Confirmed)" class="px-3 py-1 text-xs bg-emerald-600 text-white rounded-lg hover:bg-emerald-700">Accept</button>
+                                <button @onclick="() => UpdateBookingStatus(req.Id, BookingStatuses.Rejected)" class="px-3 py-1 text-xs bg-red-600 text-white rounded-lg hover:bg-red-700">Reject</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private int userId;
+    private SellerDashboardStats stats = new();
+    private List<Booking> recentRequests = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            stats = await DashboardService.GetStatsAsync(userId);
+            recentRequests = await BookingService.GetRequestsAsync();
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private async Task UpdateBookingStatus(int id, string status)
+    {
+        await BookingService.UpdateStatusAsync(id, status);
+        recentRequests.RemoveAll(r => r.Id == id);
+        stats = await DashboardService.GetStatsAsync(userId);
+    }
+}

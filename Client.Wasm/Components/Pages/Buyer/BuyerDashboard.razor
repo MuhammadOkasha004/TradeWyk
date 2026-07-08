@@ -1,0 +1,115 @@
+@page "/buyer/dashboard"
+@attribute [Authorize(Roles = "Buyer")]
+@inject NavigationManager Navigation
+@inject BuyerDashboardService DashboardService
+@inject BookingService BookingService
+@inject ProductOrderService OrderService
+@inject FavoriteService FavoriteService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-6xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">Buyer Dashboard</h1>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse space-y-4">
+            <div class="h-32 bg-slate-100 rounded-xl"></div>
+            <div class="h-64 bg-slate-100 rounded-xl"></div>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-slate-900">@stats.TotalBookings</div>
+                <div class="text-sm text-slate-500 mt-1">My Bookings</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-slate-900">@stats.TotalOrders</div>
+                <div class="text-sm text-slate-500 mt-1">My Orders</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-slate-900">@stats.TotalFavorites</div>
+                <div class="text-sm text-slate-500 mt-1">Favorites</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-6">
+                <div class="text-3xl font-bold text-emerald-600">@stats.PendingBookings</div>
+                <div class="text-sm text-slate-500 mt-1">Pending</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            <a href="/services" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">🔧</div>
+                <div class="font-medium text-slate-900">Browse Services</div>
+            </a>
+            <a href="/products" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">🛍️</div>
+                <div class="font-medium text-slate-900">Browse Products</div>
+            </a>
+            <a href="/buyer/bookings" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">📅</div>
+                <div class="font-medium text-slate-900">My Bookings</div>
+            </a>
+            <a href="/favorites" class="bg-white border border-slate-200 rounded-xl p-4 text-center hover:bg-card-hover transition-all duration-200 hover:scale-105">
+                <div class="text-2xl mb-2">❤️</div>
+                <div class="font-medium text-slate-900">Favorites</div>
+            </a>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-6">
+            <h2 class="text-lg font-bold text-slate-900 mb-4">Recent Bookings</h2>
+            @if (recentBookings.Count == 0)
+            {
+                <p class="text-slate-400 text-sm">No bookings yet.</p>
+            }
+            else
+            {
+                <div class="space-y-3">
+                    @foreach (var booking in recentBookings)
+                    {
+                        <div class="flex items-center justify-between p-3 border border-slate-100 rounded-lg">
+                            <div>
+                                <div class="font-medium text-slate-900">@(booking.ProviderService?.Service?.Name ?? booking.Product?.Title ?? "Booking")</div>
+                                <div class="text-sm text-slate-500">@booking.BookingDate.ToShortDateString()</div>
+                            </div>
+                            <span class="px-3 py-1 text-xs font-medium rounded-full @GetStatusClass(booking.Status)">@booking.Status</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private int userId;
+    private BuyerDashboardStats stats = new();
+    private List<Booking> recentBookings = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            stats = await DashboardService.GetStatsAsync(userId);
+            recentBookings = (await BookingService.GetMyBookingsAsync()).Take(5).ToList();
+        }
+        catch { }
+
+        isLoading = false;
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Pending" => "bg-amber-50 text-amber-700 border border-amber-200",
+        "Confirmed" => "bg-blue-50 text-blue-700 border border-blue-200",
+        "Completed" => "bg-emerald-50 text-emerald-700 border border-emerald-200",
+        "Cancelled" => "bg-red-50 text-red-700 border border-red-200",
+        "Rejected" => "bg-red-50 text-red-700 border border-red-200",
+        _ => "bg-slate-50 text-slate-600 border border-slate-200"
+    };
+}

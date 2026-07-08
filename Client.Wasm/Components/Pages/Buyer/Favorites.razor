@@ -1,0 +1,71 @@
+@page "/favorites"
+@attribute [Authorize(Roles = "Buyer")]
+@inject FavoriteService FavoriteService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-6xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">My Favorites</h1>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse grid grid-cols-1 md:grid-cols-3 gap-6">
+            @for (int i = 0; i < 3; i++)
+            {
+                <div class="h-48 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (favorites.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">❤️</div>
+            <p class="text-slate-500">No favorites yet. <a href="/services" class="text-emerald-600">Explore services</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            @foreach (var fav in favorites)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl p-4">
+                    @if (fav.Product != null)
+                    {
+                        <h3 class="font-semibold text-slate-900">@fav.Product.Title</h3>
+                        <p class="text-sm text-slate-500">$@fav.Product.Price.ToString("F2")</p>
+                    }
+                    else if (fav.ProviderService != null)
+                    {
+                        <h3 class="font-semibold text-slate-900">@(fav.ProviderService.Service?.Name ?? "Service")</h3>
+                        <p class="text-sm text-slate-500">$@fav.ProviderService.Price.ToString("F2")</p>
+                    }
+                    <button @onclick="() => RemoveFavorite(fav.Id)" class="mt-2 text-sm text-red-600 hover:text-red-700">Remove</button>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private List<Favorite> favorites = new();
+    private int userId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            favorites = await FavoriteService.GetByUserAsync(userId);
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private async Task RemoveFavorite(int id)
+    {
+        await FavoriteService.RemoveAsync(id);
+        favorites.RemoveAll(f => f.Id == id);
+    }
+}

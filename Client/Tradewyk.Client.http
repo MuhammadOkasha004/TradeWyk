@@ -1,0 +1,6 @@
+@Tradewyk.Client_HostAddress = http://localhost:5256
+
+GET {{Tradewyk.Client_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

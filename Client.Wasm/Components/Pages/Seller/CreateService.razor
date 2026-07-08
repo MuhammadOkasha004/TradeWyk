@@ -1,0 +1,323 @@
+@page "/seller/services"
+@page "/seller/create-service"
+@attribute [Authorize(Roles = "Seller")]
+@using Microsoft.AspNetCore.Components.Forms
+@inject NavigationManager Navigation
+@inject ProviderServiceService ProviderServiceService
+@inject ServiceService ServiceService
+@inject MediaService MediaService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IJSRuntime JS
+
+<div class="max-w-6xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl font-bold text-slate-900">Manage Services</h1>
+        <button @onclick="ShowAddForm" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">
+            + Create Service Listing
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="mb-4 p-3 rounded-lg text-sm @(message.StartsWith("Error") ? "bg-red-50 border border-red-200 text-red-700" : "bg-emerald-50 border border-emerald-200 text-emerald-700")">
+            @message
+        </div>
+    }
+
+    @if (showForm)
+    {
+        <div class="bg-white border border-slate-200 rounded-xl p-6 mb-6">
+            <h2 class="text-lg font-bold text-slate-900 mb-4">@(editingId > 0 ? "Edit" : "New") Service Listing</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Service Type</label>
+                    <select @bind="editProviderService.ServiceId" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
+                        <option value="0">Select a service</option>
+                        @foreach (var svc in services)
+                        {
+                            <option value="@svc.Id">@svc.Name</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Price ($)</label>
+                    <input type="number" step="0.01" @bind="editProviderService.Price" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Delivery Time (Days)</label>
+                    <input type="number" @bind="editProviderService.DeliveryTimeInDays" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+                    <textarea @bind="editProviderService.Description" rows="3" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"></textarea>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Availability</label>
+                    <select @bind="availabilityString" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
+                        <option value="True">Available</option>
+                        <option value="False">Unavailable</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Portfolio Images</label>
+                    <InputFile OnChange="OnInputFileChange" multiple class="w-full text-sm text-slate-500" />
+                </div>
+                @if (editProviderService.PortfolioImages.Any())
+                {
+                    <div class="md:col-span-2 flex gap-3 flex-wrap">
+                        @foreach (var img in editProviderService.PortfolioImages)
+                        {
+                            <img src="@img.ImageUrl" class="h-24 w-24 object-cover rounded-lg border border-slate-200" />
+                        }
+                    </div>
+                }
+            </div>
+            <div class="mt-4 flex gap-3">
+                <button @onclick="SaveService" class="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">Save</button>
+                <button @onclick="CancelForm" class="px-6 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">Cancel</button>
+            </div>
+        </div>
+    }
+
+    <div class="bg-white border border-slate-200 rounded-xl p-4 mb-6">
+        <input type="text" @bind="searchKeyword" @bind:event="oninput" placeholder="Search your listings..."
+               class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse grid grid-cols-1 md:grid-cols-3 gap-6">
+            @for (int i = 0; i < 6; i++)
+            {
+                <div class="h-64 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (filteredServices.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">🔧</div>
+            <p class="text-slate-500">No listings found. Create your first service listing!</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            @foreach (var ps in filteredServices)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div class="h-48 bg-soft-green flex items-center justify-center text-4xl">
+                        @if (ps.PortfolioImages.Any())
+                        {
+                            <img src="@ps.PortfolioImages.First().ImageUrl" class="h-full w-full object-cover" />
+                        }
+                        else
+                        {
+                            <span>🔧</span>
+                        }
+                    </div>
+                    <div class="p-4">
+                        <h3 class="font-semibold text-slate-900">@(ps.Service?.Name ?? "Service")</h3>
+                        <p class="text-sm text-slate-500 mt-1">$@ps.Price.ToString("F2") - @ps.DeliveryTimeInDays days</p>
+                        <p class="mt-2 text-sm text-slate-600 line-clamp-2">@ps.Description</p>
+                        <div class="mt-2">
+                            <span class="px-2 py-1 text-xs font-medium rounded-full @(ps.IsAvailable ? "bg-emerald-50 text-emerald-700" : "bg-slate-50 text-slate-600")">
+                                @(ps.IsAvailable ? "Available" : "Unavailable")
+                            </span>
+                        </div>
+                        <div class="mt-3 flex gap-2">
+                            <button @onclick="() => EditService(ps)" class="text-sm text-emerald-600 hover:text-emerald-700">Edit</button>
+                            <button @onclick="() => DeleteService(ps.Id)" class="text-sm text-red-600 hover:text-red-700">Delete</button>
+                            <button @onclick="() => ViewDetails(ps)" class="text-sm text-slate-600 hover:text-slate-700">Details</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (selectedService != null)
+{
+    <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" @onclick="CloseDetails">
+        <div class="bg-white rounded-xl p-6 max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto" @onclick:stopPropagation="true">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold text-slate-900">@(selectedService.Service?.Name ?? "Service")</h2>
+                <button @onclick="CloseDetails" class="text-slate-400 hover:text-slate-600">&times;</button>
+            </div>
+            <p class="text-sm text-slate-500 mb-2">$@selectedService.Price.ToString("F2") - @selectedService.DeliveryTimeInDays days delivery</p>
+            <p class="text-sm text-slate-600 mb-4">@selectedService.Description</p>
+            <span class="px-2 py-1 text-xs font-medium rounded-full @(selectedService.IsAvailable ? "bg-emerald-50 text-emerald-700" : "bg-slate-50 text-slate-600")">
+                @(selectedService.IsAvailable ? "Available" : "Unavailable")
+            </span>
+            @if (selectedService.PortfolioImages.Any())
+            {
+                <div class="mt-4 grid grid-cols-2 md:grid-cols-3 gap-3">
+                    @foreach (var img in selectedService.PortfolioImages)
+                    {
+                        <img src="@img.ImageUrl" class="w-full h-32 object-cover rounded-lg border border-slate-200" />
+                    }
+                </div>
+            }
+            <div class="mt-4">
+                <button @onclick="CloseDetails" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">Close</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private bool showForm;
+    private int editingId;
+    private string message = "";
+    private int userId;
+    private string searchKeyword = "";
+    private List<ProviderService> providerServices = new();
+    private List<ProviderService> filteredServices = new();
+    private List<Service> services = new();
+    private ProviderService editProviderService = new();
+    private ProviderService? selectedService;
+    private string availabilityString = "True";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            services = await ServiceService.GetAllAsync();
+            providerServices = await ProviderServiceService.GetByProviderAsync(userId);
+            filteredServices = providerServices;
+        }
+        catch (Exception ex) { message = "Error loading data: " + ex.Message; }
+        isLoading = false;
+    }
+
+    private void ShowAddForm()
+    {
+        editingId = 0;
+        editProviderService = new ProviderService { ProviderId = userId, DeliveryTimeInDays = 1, IsAvailable = true, PortfolioImages = new List<PortfolioImage>() };
+        availabilityString = "True";
+        showForm = true;
+    }
+
+    private void EditService(ProviderService ps)
+    {
+        editingId = ps.Id;
+        editProviderService = new ProviderService
+        {
+            Id = ps.Id,
+            ServiceId = ps.ServiceId,
+            Description = ps.Description,
+            Price = ps.Price,
+            DeliveryTimeInDays = ps.DeliveryTimeInDays,
+            IsAvailable = ps.IsAvailable,
+            ProviderId = userId,
+            PortfolioImages = ps.PortfolioImages.Select(img => new PortfolioImage { Id = img.Id, ImageUrl = img.ImageUrl }).ToList()
+        };
+        availabilityString = ps.IsAvailable ? "True" : "False";
+        showForm = true;
+    }
+
+    private void CancelForm() { showForm = false; message = ""; }
+
+    private async Task SaveService()
+    {
+        message = "";
+        try
+        {
+            editProviderService.IsAvailable = bool.Parse(availabilityString);
+
+            if (editProviderService.ServiceId <= 0)
+            {
+                message = "Please select a service type.";
+                return;
+            }
+            if (editProviderService.Price <= 0)
+            {
+                message = "Price must be greater than zero.";
+                return;
+            }
+
+            if (editingId > 0)
+                await ProviderServiceService.UpdateAsync(editingId, editProviderService);
+            else
+            {
+                var created = await ProviderServiceService.AddAsync(editProviderService);
+                if (created == null)
+                {
+                    message = "Error creating service.";
+                    return;
+                }
+                editProviderService = created;
+            }
+            showForm = false;
+            providerServices = await ProviderServiceService.GetByProviderAsync(userId);
+            ApplySearch();
+            message = editingId > 0 ? "Service updated successfully." : "Service created successfully.";
+        }
+        catch (Exception ex) { message = "Error: " + ex.Message; }
+    }
+
+    private async Task DeleteService(int id)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this service listing?");
+        if (!confirmed) return;
+        try
+        {
+            await ProviderServiceService.DeleteAsync(id);
+            providerServices.RemoveAll(p => p.Id == id);
+            ApplySearch();
+            message = "Service deleted successfully.";
+        }
+        catch (Exception ex) { message = "Error deleting: " + ex.Message; }
+    }
+
+    private void ViewDetails(ProviderService ps)
+    {
+        selectedService = ps;
+    }
+
+    private void CloseDetails()
+    {
+        selectedService = null;
+    }
+
+    private async Task OnInputFileChange(InputFileChangeEventArgs e)
+    {
+        message = "";
+        try
+        {
+            var files = e.GetMultipleFiles();
+            var urls = await MediaService.UploadMultipleAsync(files.ToList());
+            if (!urls.Any())
+            {
+                message = "No images uploaded. Please try again.";
+                return;
+            }
+            foreach (var url in urls)
+            {
+                editProviderService.PortfolioImages.Add(new PortfolioImage { ImageUrl = url });
+            }
+            StateHasChanged();
+        }
+        catch (Exception ex) { message = "Upload error: " + ex.Message; }
+    }
+
+    private void ApplySearch()
+    {
+        if (string.IsNullOrWhiteSpace(searchKeyword))
+        {
+            filteredServices = providerServices.ToList();
+        }
+        else
+        {
+            var kw = searchKeyword.ToLower();
+            filteredServices = providerServices
+                .Where(p => (p.Service?.Name ?? "").ToLower().Contains(kw) || (p.Description ?? "").ToLower().Contains(kw))
+                .ToList();
+        }
+    }
+}

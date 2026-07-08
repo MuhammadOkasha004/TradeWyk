@@ -1,0 +1,40 @@
+# --- Secrets ---
+.env
+.env.*
+!/.env.example
+appsettings.Development.json
+appsettings.*.local.json
+
+# --- Build artifacts ---
+bin/
+obj/
+packages/
+*.user
+*.suo
+*.cache
+*.sln.docstates
+
+# --- IDE ---
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Node / Client ---
+Client.Wasm/node_modules/
+Client.Wasm/wwwroot/dist/
+
+# --- Runtime ---
+*.log
+*.tmp
+stdout.txt
+stderr.txt
+
+# --- Uploads ---
+Client/wwwroot/uploads/

@@ -1,0 +1,166 @@
+@page "/seller/bookings"
+@attribute [Authorize(Roles = "Seller")]
+@inject IJSRuntime JSRuntime
+@inject BookingService BookingService
+@inject AuthenticationStateProvider AuthStateProvider
+@implements IDisposable
+
+<div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">Booking Requests</h1>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse space-y-4">
+            @for (int i = 0; i < 3; i++)
+            {
+                <div class="h-24 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else
+    {
+        @if (pendingBookings.Count == 0 && pastBookings.Count == 0)
+        {
+            <div class="text-center py-12">
+                <div class="text-4xl mb-4">📅</div>
+                <p class="text-slate-500">No booking requests yet.</p>
+            </div>
+        }
+        else
+        {
+            @if (pendingBookings.Count > 0)
+            {
+                <h2 class="text-lg font-bold text-slate-900 mb-3">Pending Requests (@pendingBookings.Count)</h2>
+                <div class="space-y-4 mb-8">
+                    @foreach (var booking in pendingBookings)
+                    {
+                        <div class="bg-white border border-slate-200 rounded-xl p-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h3 class="font-semibold text-slate-900">@ItemName(booking)</h3>
+                                    <p class="text-sm text-slate-500">Buyer: @(booking.Buyer?.FullName ?? booking.Buyer?.Email ?? "Unknown")</p>
+                                    <p class="text-sm text-slate-500">Type: @ItemType(booking)</p>
+                                    <p class="text-sm text-slate-500">Date: @booking.BookingDate.ToShortDateString()@TimeSuffix(booking.BookingTime)</p>
+                                    <span class="inline-block mt-1 px-2 py-1 text-xs font-medium rounded-full @GetStatusClass(booking.Status)">@booking.Status</span>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button @onclick="() => UpdateStatus(booking.Id, BookingStatuses.Confirmed)"
+                                            class="px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">
+                                        Accept
+                                    </button>
+                                    <button @onclick="() => UpdateStatus(booking.Id, BookingStatuses.Rejected)"
+                                            class="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors">
+                                        Reject
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (pastBookings.Count > 0)
+            {
+                <h2 class="text-lg font-bold text-slate-900 mb-3">Past Bookings (@pastBookings.Count)</h2>
+                <div class="space-y-4">
+                    @foreach (var booking in pastBookings)
+                    {
+                        <div class="bg-white border border-slate-200 rounded-xl p-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h3 class="font-semibold text-slate-900">@ItemName(booking)</h3>
+                                    <p class="text-sm text-slate-500">Buyer: @(booking.Buyer?.FullName ?? booking.Buyer?.Email ?? "Unknown")</p>
+                                    <p class="text-sm text-slate-500">Type: @ItemType(booking)</p>
+                                    <p class="text-sm text-slate-500">Date: @booking.BookingDate.ToShortDateString()@TimeSuffix(booking.BookingTime)</p>
+                                    <span class="inline-block mt-1 px-2 py-1 text-xs font-medium rounded-full @GetStatusClass(booking.Status)">@booking.Status</span>
+                                </div>
+                                @if (booking.Status == BookingStatuses.Confirmed)
+                                {
+                                    <button @onclick="() => UpdateStatus(booking.Id, BookingStatuses.Cancelled)"
+                                            class="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors">
+                                        Cancel
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private List<Booking> allBookings = new();
+    private List<Booking> pendingBookings = new();
+    private List<Booking> pastBookings = new();
+    private Timer? pollTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            allBookings = await BookingService.GetByProviderAllAsync();
+            ApplyFilters();
+        }
+        catch { }
+        isLoading = false;
+
+        pollTimer = new Timer(async _ =>
+        {
+            try
+            {
+                var updated = await BookingService.GetByProviderAllAsync();
+                allBookings = updated;
+                ApplyFilters();
+                await InvokeAsync(StateHasChanged);
+            }
+            catch { }
+        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    public void Dispose()
+    {
+        pollTimer?.Dispose();
+    }
+
+    private void ApplyFilters()
+    {
+        pendingBookings = allBookings.Where(b => b.Status == BookingStatuses.Pending).ToList();
+        pastBookings = allBookings.Where(b => b.Status != BookingStatuses.Pending).ToList();
+    }
+
+    private string ItemName(Booking b) => b.ProviderService?.Service?.Name ?? b.Product?.Title ?? "Booking";
+    private string ItemType(Booking b) => b.ProviderService != null ? "Service" : "Product";
+    private string TimeSuffix(TimeSpan? time) => time.HasValue ? $" at {time.Value:hh\\:mm}" : "";
+
+    private async Task UpdateStatus(int id, string status)
+    {
+        var booking = allBookings.FirstOrDefault(b => b.Id == id);
+        if (booking == null) return;
+
+        if (status == BookingStatuses.Cancelled && booking.Status == BookingStatuses.Confirmed)
+        {
+            var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to cancel this confirmed booking?");
+            if (!confirmed) return;
+        }
+
+        var success = await BookingService.UpdateStatusAsync(id, status);
+        if (success)
+        {
+            allBookings = await BookingService.GetByProviderAllAsync();
+            ApplyFilters();
+        }
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Pending" => "bg-amber-50 text-amber-700 border border-amber-200",
+        "Confirmed" => "bg-blue-50 text-blue-700 border border-blue-200",
+        "Completed" => "bg-emerald-50 text-emerald-700 border border-emerald-200",
+        "Cancelled" => "bg-red-50 text-red-700 border border-red-200",
+        "Rejected" => "bg-red-50 text-red-700 border border-red-200",
+        _ => "bg-slate-50 text-slate-600 border border-slate-200"
+    };
+}

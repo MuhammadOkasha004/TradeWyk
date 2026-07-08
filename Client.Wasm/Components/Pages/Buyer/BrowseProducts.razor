@@ -1,0 +1,162 @@
+@page "/products"
+@attribute [Authorize(Roles = "Buyer,Seller,Admin")]
+@inject NavigationManager Navigation
+@inject ProductService ProductService
+@inject ProductCategoryService CategoryService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-6xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl font-bold text-slate-900">Browse Products</h1>
+        @if (isSeller)
+        {
+            <button @onclick="GoToCreateProduct" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">
+                + Create Product
+            </button>
+        }
+    </div>
+
+    <!-- Filters -->
+    <div class="bg-white border border-slate-200 rounded-xl p-4 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <input type="text" @bind="keyword" placeholder="Search products..."
+                   class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+            <select @bind="categoryId" class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
+                <option value="">All Categories</option>
+                @foreach (var cat in categories)
+                {
+                    <option value="@cat.Id">@cat.Name</option>
+                }
+            </select>
+            <input type="number" @bind="minPrice" placeholder="Min price"
+                   class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+            <input type="number" @bind="maxPrice" placeholder="Max price"
+                   class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <button @onclick="Search" class="mt-4 px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">
+            Search
+        </button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse grid grid-cols-1 md:grid-cols-3 gap-6">
+            @for (int i = 0; i < 6; i++)
+            {
+                <div class="h-64 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (products.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">📦</div>
+            <p class="text-slate-500">No products found.</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            @foreach (var product in products)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden hover:bg-card-hover transition-all duration-200 hover:scale-105 hover:shadow-lg">
+                    <div class="h-48 bg-slate-100 flex items-center justify-center overflow-hidden">
+                        @if (product.Images?.Any() == true)
+                        {
+                            <img src="@product.Images.First().ImageUrl" alt="@product.Title" class="h-full w-full object-cover" />
+                        }
+                        else
+                        {
+                            <span class="text-slate-400 text-4xl">📦</span>
+                        }
+                    </div>
+                    <div class="p-4">
+                        <h3 class="font-semibold text-slate-900">@product.Title</h3>
+                        <p class="text-sm text-slate-500">@(product.Category?.Name ?? "")</p>
+                        <p class="mt-2 text-sm text-slate-600 line-clamp-2">@product.Description</p>
+                        <div class="mt-4 flex items-center justify-between">
+                            <span class="text-lg font-bold text-emerald-600">$@product.Price.ToString("F2")</span>
+                            <span class="text-sm text-slate-400">Stock: @product.Stock</span>
+                        </div>
+                        <button @onclick="() => OrderProduct(product.Id)" class="mt-3 w-full py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">
+                            Buy Now
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string keyword = "";
+    private int? categoryId;
+    private decimal? minPrice;
+    private decimal? maxPrice;
+    private bool isLoading = true;
+    private bool isSeller;
+    private List<Product> products = new();
+    private List<ProductCategory> categories = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthStateProvider.GetAuthenticationStateAsync();
+            isSeller = state.User.IsInRole("Seller");
+
+            categories = await CategoryService.GetAllAsync();
+            products = await ProductService.GetAllAsync();
+
+            var cat = GetQueryParam("category");
+            if (!string.IsNullOrWhiteSpace(cat))
+            {
+                var match = categories.FirstOrDefault(c => c.Name.Equals(cat, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                {
+                    categoryId = match.Id;
+                    await Search();
+                }
+            }
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private async Task Search()
+    {
+        isLoading = true;
+        try
+        {
+            products = await ProductService.SearchAsync(
+                string.IsNullOrEmpty(keyword) ? null : keyword,
+                categoryId,
+                minPrice,
+                maxPrice);
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private void OrderProduct(int productId)
+    {
+        Navigation.NavigateTo($"/buyer/book-now?productId={productId}");
+    }
+
+    private void GoToCreateProduct()
+    {
+        Navigation.NavigateTo("/seller/create-product");
+    }
+
+    private string? GetQueryParam(string key)
+    {
+        var q = Navigation.ToAbsoluteUri(Navigation.Uri).Query.TrimStart('?');
+        foreach (var part in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == key)
+                return Uri.UnescapeDataString(kv[1]);
+        }
+        return null;
+    }
+}

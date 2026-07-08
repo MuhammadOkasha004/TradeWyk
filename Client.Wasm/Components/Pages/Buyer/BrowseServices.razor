@@ -1,0 +1,163 @@
+@page "/services"
+@attribute [Authorize(Roles = "Buyer,Seller,Admin")]
+@inject NavigationManager Navigation
+@inject ProviderServiceService ProviderServiceService
+@inject ServiceCategoryService CategoryService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-6xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl font-bold text-slate-900">Browse Services</h1>
+        @if (isSeller)
+        {
+            <button @onclick="GoToCreateService" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">
+                Create Service
+            </button>
+        }
+    </div>
+
+    <!-- Filters -->
+    <div class="bg-white border border-slate-200 rounded-xl p-4 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <input type="text" @bind="keyword" placeholder="Search services..."
+                   class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+            <select @bind="categoryId" class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
+                <option value="">All Categories</option>
+                @foreach (var cat in categories)
+                {
+                    <option value="@cat.Id">@cat.Name</option>
+                }
+            </select>
+            <input type="number" @bind="minPrice" placeholder="Min price"
+                   class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+            <input type="number" @bind="maxPrice" placeholder="Max price"
+                   class="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <button @onclick="Search" class="mt-4 px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">
+            Search
+        </button>
+    </div>
+
+    <!-- Results -->
+    @if (isLoading)
+    {
+        <div class="animate-pulse grid grid-cols-1 md:grid-cols-3 gap-6">
+            @for (int i = 0; i < 6; i++)
+            {
+                <div class="h-64 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (services.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">🔧</div>
+            <p class="text-slate-500">No services found.</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            @foreach (var service in services)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden hover:bg-card-hover transition-all duration-200 hover:scale-105 hover:shadow-lg">
+                    <div class="h-48 bg-soft-green flex items-center justify-center overflow-hidden">
+                        @if (service.PortfolioImages?.Any() == true)
+                        {
+                            <img src="@service.PortfolioImages.First().ImageUrl" alt="@(service.Service?.Name ?? "Service")" class="h-full w-full object-cover" />
+                        }
+                        else
+                        {
+                            <span class="text-4xl">🔧</span>
+                        }
+                    </div>
+                    <div class="p-4">
+                        <h3 class="font-semibold text-slate-900">@(service.Service?.Name ?? "Service")</h3>
+                        <p class="text-sm text-slate-500">@service.Provider?.FullName ?? "Provider"</p>
+                        <p class="mt-2 text-sm text-slate-600 line-clamp-2">@service.Description</p>
+                        <div class="mt-4 flex items-center justify-between">
+                            <span class="text-lg font-bold text-emerald-600">$@service.Price.ToString("F2")</span>
+                            <span class="text-sm text-slate-400">@service.DeliveryTimeInDays days</span>
+                        </div>
+                        <button @onclick="() => BookService(service.Id)" class="mt-3 w-full py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">
+                            Book Now
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string keyword = "";
+    private int? categoryId;
+    private decimal? minPrice;
+    private decimal? maxPrice;
+    private bool isLoading = true;
+    private bool isSeller;
+    private List<ProviderService> services = new();
+    private List<ServiceCategory> categories = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await AuthStateProvider.GetAuthenticationStateAsync();
+            isSeller = state.User.IsInRole("Seller");
+
+            categories = await CategoryService.GetAllAsync();
+            services = await ProviderServiceService.GetAvailableAsync();
+
+            var cat = GetQueryParam("category");
+            if (!string.IsNullOrWhiteSpace(cat))
+            {
+                var match = categories.FirstOrDefault(c => c.Name.Equals(cat, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                {
+                    categoryId = match.Id;
+                    await Search();
+                }
+            }
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private async Task Search()
+    {
+        isLoading = true;
+        try
+        {
+            services = await ProviderServiceService.SearchAsync(
+                string.IsNullOrEmpty(keyword) ? null : keyword,
+                categoryId,
+                minPrice,
+                maxPrice);
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private void BookService(int serviceId)
+    {
+        Navigation.NavigateTo($"/buyer/book-now?serviceId={serviceId}");
+    }
+
+    private void GoToCreateService()
+    {
+        Navigation.NavigateTo("/seller/create-service");
+    }
+
+    private string? GetQueryParam(string key)
+    {
+        var q = Navigation.ToAbsoluteUri(Navigation.Uri).Query.TrimStart('?');
+        foreach (var part in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == key)
+                return Uri.UnescapeDataString(kv[1]);
+        }
+        return null;
+    }
+}

@@ -1,0 +1,110 @@
+@page "/buyer/bookings"
+@attribute [Authorize(Roles = "Buyer")]
+@inject IJSRuntime JSRuntime
+@inject BookingService BookingService
+@inject AuthenticationStateProvider AuthStateProvider
+@implements IDisposable
+
+<div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">My Bookings</h1>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse space-y-4">
+            @for (int i = 0; i < 3; i++)
+            {
+                <div class="h-20 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (bookings.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">📅</div>
+            <p class="text-slate-500">No bookings yet. <a href="/services" class="text-emerald-600">Browse services</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="space-y-4">
+            @foreach (var booking in bookings)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl p-6">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="font-semibold text-slate-900">@ItemName(booking)</h3>
+                            <p class="text-sm text-slate-500">@ItemType(booking): @ItemProvider(booking)</p>
+                            <p class="text-sm text-slate-500">Date: @booking.BookingDate.ToShortDateString()@TimeSuffix(booking.BookingTime)</p>
+                        </div>
+                        <div class="text-right">
+                            <span class="px-3 py-1 text-xs font-medium rounded-full @GetStatusClass(booking.Status)">@booking.Status</span>
+                            @if (booking.Status == BookingStatuses.Pending || booking.Status == BookingStatuses.Confirmed)
+                            {
+                                <button @onclick="() => CancelBooking(booking.Id)" class="mt-2 block text-sm text-red-600 hover:text-red-700">Cancel</button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private List<Booking> bookings = new();
+    private Timer? pollTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            bookings = await BookingService.GetMyBookingsAsync();
+        }
+        catch { }
+        isLoading = false;
+
+        pollTimer = new Timer(async _ =>
+        {
+            try
+            {
+                var updated = await BookingService.GetMyBookingsAsync();
+                bookings = updated;
+                await InvokeAsync(StateHasChanged);
+            }
+            catch { }
+        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+    }
+
+    public void Dispose()
+    {
+        pollTimer?.Dispose();
+    }
+
+    private string ItemName(Booking b) => b.ProviderService?.Service?.Name ?? b.Product?.Title ?? "Booking";
+    private string ItemType(Booking b) => b.ProviderService != null ? "Provider" : "Seller";
+    private string ItemProvider(Booking b) => b.ProviderService?.Provider?.FullName ?? b.Product?.Seller?.FullName ?? "N/A";
+    private string TimeSuffix(TimeSpan? time) => time.HasValue ? $" at {time.Value:hh\\:mm}" : "";
+
+    private async Task CancelBooking(int id)
+    {
+        var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to cancel this booking?");
+        if (!confirmed) return;
+
+        var success = await BookingService.UpdateStatusAsync(id, BookingStatuses.Cancelled);
+        if (success)
+        {
+            bookings = await BookingService.GetMyBookingsAsync();
+        }
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Pending" => "bg-amber-50 text-amber-700",
+        "Confirmed" => "bg-blue-50 text-blue-700",
+        "Completed" => "bg-emerald-50 text-emerald-700",
+        "Cancelled" => "bg-red-50 text-red-700",
+        "Rejected" => "bg-red-50 text-red-700",
+        _ => "bg-slate-50 text-slate-600"
+    };
+}

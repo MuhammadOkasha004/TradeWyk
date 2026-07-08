@@ -1,0 +1,364 @@
+@page "/seller/products"
+@page "/seller/create-product"
+@attribute [Authorize(Roles = "Seller")]
+@inject NavigationManager Navigation
+@inject ProductService ProductService
+@inject ProductCategoryService CategoryService
+@inject MediaService MediaService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IJSRuntime JS
+@using Microsoft.AspNetCore.Components.Forms
+
+<div class="max-w-6xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl font-bold text-slate-900">Manage Products</h1>
+        <button @onclick="ShowAddForm" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">
+            + Create Product Listing
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="mb-4 p-3 rounded-lg text-sm @(isError ? "bg-red-50 border border-red-200 text-red-700" : "bg-emerald-50 border border-emerald-200 text-emerald-700")">@message</div>
+    }
+
+    @if (showForm)
+    {
+        <div class="bg-white border border-slate-200 rounded-xl p-6 mb-6">
+            <h2 class="text-lg font-bold text-slate-900 mb-4">@(editingId > 0 ? "Edit" : "New") Product Listing</h2>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Title</label>
+                    <input type="text" @bind="editProduct.Title" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Description</label>
+                    <textarea @bind="editProduct.Description" rows="3" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"></textarea>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Price</label>
+                    <input type="number" step="0.01" @bind="editProduct.Price" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Stock</label>
+                    <input type="number" @bind="editProduct.Stock" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Category</label>
+                    <select @bind="editProduct.ProductCategoryId" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
+                        <option value="0">Select a category</option>
+                        @foreach (var cat in categories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <!-- Image upload -->
+            <div class="mt-4">
+                <label class="block text-sm font-medium text-slate-700 mb-1">Product Images</label>
+                <InputFile OnChange="OnFilesSelected" multiple class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:cursor-pointer hover:file:bg-emerald-100" />
+                @if (isUploading)
+                {
+                    <p class="mt-2 text-sm text-slate-500">Uploading images...</p>
+                }
+                @if (editProduct.Images.Any())
+                {
+                    <div class="mt-3 grid grid-cols-3 md:grid-cols-6 gap-3">
+                        @foreach (var img in editProduct.Images)
+                        {
+                            <div class="relative">
+                                <img src="@img.ImageUrl" alt="preview" class="h-20 w-full object-cover rounded-lg border border-slate-200" />
+                                <button type="button" @onclick="() => RemoveImage(img)" class="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-red-600 text-white text-xs flex items-center justify-center">✕</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="mt-6 flex gap-3">
+                <button @onclick="SaveProduct" class="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">Save</button>
+                <button @onclick="CancelForm" class="px-6 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors">Cancel</button>
+            </div>
+        </div>
+    }
+
+    <!-- Search -->
+    <div class="bg-white border border-slate-200 rounded-xl p-4 mb-6">
+        <input type="text" @bind="searchTerm" @bind:event="oninput" placeholder="Search your listings..."
+               class="w-full md:w-1/2 px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500" />
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse grid grid-cols-1 md:grid-cols-3 gap-6">
+            @for (int i = 0; i < 6; i++)
+            {
+                <div class="h-64 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (filteredProducts.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">📦</div>
+            <p class="text-slate-500">No products found.</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            @foreach (var product in filteredProducts)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden hover:shadow-lg transition-all duration-200">
+                    <div class="h-48 bg-slate-100 flex items-center justify-center overflow-hidden">
+                        @if (product.Images?.Any() == true)
+                        {
+                            <img src="@product.Images.First().ImageUrl" alt="@product.Title" class="h-full w-full object-cover" />
+                        }
+                        else
+                        {
+                            <span class="text-slate-400 text-4xl">📦</span>
+                        }
+                    </div>
+                    <div class="p-4">
+                        <h3 class="font-semibold text-slate-900 line-clamp-1">@product.Title</h3>
+                        <span class="inline-block mt-1 px-2 py-0.5 text-xs font-medium bg-emerald-50 text-emerald-700 rounded-full">@(product.Category?.Name ?? "Uncategorized")</span>
+                        <p class="mt-2 text-sm text-slate-600 line-clamp-2">@product.Description</p>
+                        <div class="mt-4 flex items-center justify-between">
+                            <span class="text-lg font-bold text-emerald-600">$@product.Price.ToString("F2")</span>
+                            <span class="text-sm text-slate-400">Stock: @product.Stock</span>
+                        </div>
+                        <div class="mt-3 grid grid-cols-3 gap-2">
+                            <button @onclick="() => EditProduct(product)" class="py-1.5 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 transition-colors">Edit</button>
+                            <button @onclick="() => DeleteProduct(product.Id)" class="py-1.5 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 transition-colors">Delete</button>
+                            <button @onclick="() => ShowDetails(product)" class="py-1.5 border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors">Details</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<!-- Details modal -->
+@if (selectedProduct != null)
+{
+    <div class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50" @onclick="() => selectedProduct = null">
+        <div class="bg-white border border-slate-200 rounded-xl p-6 w-full max-w-lg max-h-[90vh] overflow-auto" @onclick:stopPropagation>
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-slate-900">@selectedProduct.Title</h2>
+                <button @onclick="() => selectedProduct = null" class="text-slate-400 hover:text-slate-600 text-xl">✕</button>
+            </div>
+            <p class="text-sm text-slate-600 mb-3">@selectedProduct.Description</p>
+            <div class="flex items-center gap-4 mb-3">
+                <span class="text-lg font-bold text-emerald-600">$@selectedProduct.Price.ToString("F2")</span>
+                <span class="px-2 py-0.5 text-xs font-medium bg-emerald-50 text-emerald-700 rounded-full">@(selectedProduct.Category?.Name ?? "Uncategorized")</span>
+                <span class="text-sm text-slate-500">Stock: @selectedProduct.Stock</span>
+            </div>
+            @if (selectedProduct.Images?.Any() == true)
+            {
+                <div class="grid grid-cols-3 gap-3">
+                    @foreach (var img in selectedProduct.Images)
+                    {
+                        <img src="@img.ImageUrl" alt="image" class="h-24 w-full object-cover rounded-lg border border-slate-200" />
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="text-sm text-slate-400">No images.</p>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private bool isUploading;
+    private bool showForm;
+    private bool isError;
+    private int editingId;
+    private int userId;
+    private string message = "";
+    private string searchTerm = "";
+    private List<Product> products = new();
+    private List<Product> filteredProducts = new();
+    private List<ProductCategory> categories = new();
+    private Product editProduct = new();
+    private Product? selectedProduct;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            categories = await CategoryService.GetAllAsync();
+            await LoadSellerProducts();
+        }
+        catch (Exception ex)
+        {
+            message = "Failed to load data: " + ex.Message;
+            isError = true;
+        }
+
+        editProduct = new Product { SellerId = userId, Price = 0, Stock = 0, Images = new List<ProductImage>() };
+        isLoading = false;
+    }
+
+    private async Task LoadSellerProducts()
+    {
+        products = await ProductService.GetBySellerAsync(userId);
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var term = searchTerm.Trim().ToLowerInvariant();
+        filteredProducts = string.IsNullOrWhiteSpace(term)
+            ? products.ToList()
+            : products.Where(p =>
+                (p.Title?.ToLowerInvariant().Contains(term) ?? false) ||
+                (p.Description?.ToLowerInvariant().Contains(term) ?? false)).ToList();
+    }
+
+    private void ShowAddForm()
+    {
+        editingId = 0;
+        editProduct = new Product { SellerId = userId, Price = 0, Stock = 0, Images = new List<ProductImage>() };
+        message = "";
+        showForm = true;
+    }
+
+    private void EditProduct(Product product)
+    {
+        editingId = product.Id;
+        editProduct = new Product
+        {
+            Id = product.Id,
+            SellerId = userId,
+            Title = product.Title,
+            Description = product.Description,
+            Price = product.Price,
+            Stock = product.Stock,
+            ProductCategoryId = product.ProductCategoryId,
+            IsApproved = product.IsApproved,
+            Images = product.Images?.Select(i => new ProductImage { Id = i.Id, ImageUrl = i.ImageUrl, ProductId = i.ProductId }).ToList() ?? new List<ProductImage>()
+        };
+        message = "";
+        showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        message = "";
+    }
+
+    private async Task OnFilesSelected(InputFileChangeEventArgs e)
+    {
+        isUploading = true;
+        try
+        {
+            var urls = await MediaService.UploadMultipleAsync(e.GetMultipleFiles());
+            foreach (var url in urls)
+            {
+                editProduct.Images.Add(new ProductImage { ImageUrl = url });
+            }
+            if (urls.Count == 0)
+            {
+                message = "No images were uploaded.";
+                isError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            message = "Image upload failed: " + ex.Message;
+            isError = true;
+        }
+        isUploading = false;
+    }
+
+    private void RemoveImage(ProductImage image)
+    {
+        editProduct.Images.Remove(image);
+    }
+
+    private async Task SaveProduct()
+    {
+        message = "";
+        isError = false;
+        if (string.IsNullOrWhiteSpace(editProduct.Title))
+        {
+            message = "Title is required.";
+            isError = true;
+            return;
+        }
+        if (editProduct.Price <= 0)
+        {
+            message = "Price must be greater than zero.";
+            isError = true;
+            return;
+        }
+        if (editProduct.Stock < 0)
+        {
+            message = "Stock cannot be negative.";
+            isError = true;
+            return;
+        }
+        try
+        {
+            if (editingId > 0)
+            {
+                var success = await ProductService.UpdateAsync(editingId, editProduct);
+                if (!success) { message = "Failed to update product."; isError = true; }
+                else { message = "Product updated successfully."; }
+            }
+            else
+            {
+                var created = await ProductService.AddAsync(editProduct);
+                if (created == null) { message = "Failed to create product."; isError = true; }
+                else { message = "Product created successfully."; }
+            }
+            if (!isError)
+            {
+                showForm = false;
+                await LoadSellerProducts();
+            }
+        }
+        catch (Exception ex)
+        {
+            message = "Error saving product: " + ex.Message;
+            isError = true;
+        }
+    }
+
+    private async Task DeleteProduct(int id)
+    {
+        if (!await JS.InvokeAsync<bool>("window.confirm", $"Delete product #{id}?"))
+        {
+            return;
+        }
+        try
+        {
+            var success = await ProductService.DeleteAsync(id);
+            message = success ? "Product deleted." : "Failed to delete product.";
+            isError = !success;
+            await LoadSellerProducts();
+        }
+        catch (Exception ex)
+        {
+            message = "Error deleting product: " + ex.Message;
+            isError = true;
+        }
+    }
+
+    private void ShowDetails(Product product)
+    {
+        selectedProduct = product;
+    }
+}

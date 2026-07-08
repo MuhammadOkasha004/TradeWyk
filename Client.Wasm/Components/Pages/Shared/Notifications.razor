@@ -1,0 +1,81 @@
+@page "/notifications"
+@attribute [Authorize]
+@inject NotificationService NotificationService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-4xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl font-bold text-slate-900">Notifications</h1>
+        @if (notifications.Any(n => !n.IsRead))
+        {
+            <button @onclick="MarkAllAsRead" class="text-sm text-emerald-600 hover:text-emerald-700">Mark all as read</button>
+        }
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse space-y-4">
+            @for (int i = 0; i < 5; i++)
+            {
+                <div class="h-16 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (notifications.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">🔔</div>
+            <p class="text-slate-500">No notifications yet.</p>
+        </div>
+    }
+    else
+    {
+        <div class="space-y-3">
+            @foreach (var notification in notifications)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between @(!notification.IsRead ? "border-l-4 border-l-emerald-500" : "")">
+                    <div>
+                        <p class="text-sm text-slate-700">@notification.Message</p>
+                        <p class="text-xs text-slate-400 mt-1">@notification.CreatedAt.ToShortDateString()</p>
+                    </div>
+                    @if (!notification.IsRead)
+                    {
+                        <button @onclick="() => MarkAsRead(notification.Id)" class="text-xs text-emerald-600 hover:text-emerald-700">Mark read</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private int userId;
+    private List<Notification> notifications = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            notifications = await NotificationService.GetByUserAsync(userId);
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private async Task MarkAsRead(int id)
+    {
+        await NotificationService.MarkAsReadAsync(id);
+        var notif = notifications.FirstOrDefault(n => n.Id == id);
+        if (notif != null) notif.IsRead = true;
+    }
+
+    private async Task MarkAllAsRead()
+    {
+        await NotificationService.MarkAllAsReadAsync(userId);
+        foreach (var n in notifications) n.IsRead = true;
+    }
+}

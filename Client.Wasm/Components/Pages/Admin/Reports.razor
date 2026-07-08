@@ -1,0 +1,7 @@
+@page "/admin/reports"
+@attribute [Authorize(Roles = "Admin")]
+@inject NavigationManager Navigation
+
+@{
+    Navigation.NavigateTo("/admin/dashboard", forceLoad: false);
+}

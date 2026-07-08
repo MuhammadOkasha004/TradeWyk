@@ -1,0 +1,175 @@
+@page "/chat"
+@attribute [Authorize]
+@inject ChatService ChatService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@implements IAsyncDisposable
+
+<div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">Messages</h1>
+
+    <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        @if (isLoading)
+        {
+            <div class="p-6 animate-pulse space-y-4">
+                <div class="h-12 bg-slate-100 rounded"></div>
+                <div class="h-64 bg-slate-100 rounded"></div>
+            </div>
+        }
+        else
+        {
+            <div class="grid grid-cols-1 md:grid-cols-3 min-h-[500px]">
+                <!-- Conversations List -->
+                <div class="border-r border-slate-200">
+                    <div class="p-4 border-b border-slate-200">
+                        <h2 class="font-semibold text-slate-900">Conversations</h2>
+                    </div>
+                    <div class="overflow-y-auto max-h-[500px]">
+                        @if (recentMessages.Count == 0)
+                        {
+                            <div class="p-4 text-sm text-slate-400 text-center">No conversations yet.</div>
+                        }
+                        else
+                        {
+                            @foreach (var msg in recentMessages)
+                            {
+                                var otherId = msg.SenderId == userId ? msg.ReceiverId : msg.SenderId;
+                                <div class="p-4 border-b border-slate-100 hover:bg-slate-50 cursor-pointer @(selectedUserId == otherId ? "bg-soft-green" : "")"
+                                     @onclick="() => SelectConversation(otherId)">
+                                    <div class="font-medium text-sm text-slate-900">User #@otherId</div>
+                                    <div class="text-xs text-slate-500 truncate">@msg.MessageText</div>
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <!-- Chat Area -->
+                <div class="md:col-span-2 flex flex-col">
+                    @if (selectedUserId > 0)
+                    {
+                        <div class="flex-1 overflow-y-auto max-h-[400px] p-4 space-y-4">
+                            @foreach (var msg in conversation)
+                            {
+                                var isMine = msg.SenderId == userId;
+                                <div class="flex @(isMine ? "justify-end" : "justify-start")">
+                                    <div class="max-w-[70%] p-3 rounded-lg @(isMine ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-900")">
+                                        <p class="text-sm">@msg.MessageText</p>
+                                        <p class="text-xs mt-1 opacity-70">@msg.SentAt.ToShortTimeString()</p>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="border-t border-slate-200 p-4">
+                            <div class="flex gap-2">
+                                <input type="text" @bind="newMessage" @onkeypress="HandleKeyPress"
+                                       class="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
+                                       placeholder="Type a message..." />
+                                <button @onclick="SendMessage" class="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">
+                                    Send
+                                </button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="flex items-center justify-center h-full text-slate-400">
+                            Select a conversation to start chatting
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private bool isLoading = true;
+    private int userId;
+    private int selectedUserId;
+    private string newMessage = "";
+    private List<ChatMessage> recentMessages = new();
+    private List<ChatMessage> conversation = new();
+    private HubConnection? hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            recentMessages = await ChatService.GetRecentAsync(userId);
+        }
+        catch { }
+
+        try
+        {
+            hubConnection = new HubConnectionBuilder()
+                .WithUrl(Navigation.ToAbsoluteUri("/chatHub"))
+                .Build();
+
+            hubConnection.On("ReceiveMessage", new Type[] { typeof(int), typeof(string), typeof(DateTime) },
+                (objects, state) =>
+                {
+                    var senderId = (int)objects[0];
+                    var message = (string)objects[1];
+                    var sentAt = (DateTime)objects[2];
+                    if (senderId == selectedUserId)
+                    {
+                        conversation.Add(new ChatMessage
+                        {
+                            SenderId = senderId,
+                            ReceiverId = userId,
+                            MessageText = message,
+                            SentAt = sentAt
+                        });
+                        InvokeAsync(StateHasChanged);
+                    }
+                    return Task.FromResult<object?>(null);
+                }, null);
+
+            await hubConnection.StartAsync();
+        }
+        catch { }
+
+        isLoading = false;
+    }
+
+    private async Task SelectConversation(int otherId)
+    {
+        selectedUserId = otherId;
+        try
+        {
+            conversation = await ChatService.GetConversationAsync(userId, otherId);
+        }
+        catch { }
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(newMessage) || selectedUserId == 0) return;
+        try
+        {
+            if (hubConnection != null)
+            {
+                await hubConnection.InvokeAsync("SendMessage", selectedUserId, newMessage);
+            }
+            newMessage = "";
+        }
+        catch { }
+    }
+
+    private async Task HandleKeyPress(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SendMessage();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection != null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+}

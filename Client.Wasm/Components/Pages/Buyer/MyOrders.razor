@@ -1,0 +1,70 @@
+@page "/buyer/orders"
+@attribute [Authorize(Roles = "Buyer")]
+@inject ProductOrderService OrderService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-bold text-slate-900 mb-6">My Orders</h1>
+
+    @if (isLoading)
+    {
+        <div class="animate-pulse space-y-4">
+            @for (int i = 0; i < 3; i++)
+            {
+                <div class="h-20 bg-slate-100 rounded-xl"></div>
+            }
+        </div>
+    }
+    else if (orders.Count == 0)
+    {
+        <div class="text-center py-12">
+            <div class="text-4xl mb-4">📦</div>
+            <p class="text-slate-500">No orders yet. <a href="/products" class="text-emerald-600">Browse products</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="space-y-4">
+            @foreach (var order in orders)
+            {
+                <div class="bg-white border border-slate-200 rounded-xl p-6">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="font-semibold text-slate-900">@(order.Product?.Title ?? "Product")</h3>
+                            <p class="text-sm text-slate-500">Qty: @order.Quantity | Total: $@order.TotalPrice.ToString("F2")</p>
+                            <p class="text-sm text-slate-500">@order.CreatedAt.ToShortDateString()</p>
+                        </div>
+                        <span class="px-3 py-1 text-xs font-medium rounded-full @GetStatusClass(order.Status)">@order.Status</span>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private List<ProductOrder> orders = new();
+    private int userId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = int.Parse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
+
+        try
+        {
+            orders = await OrderService.GetMyOrdersAsync(userId);
+        }
+        catch { }
+        isLoading = false;
+    }
+
+    private string GetStatusClass(string status) => status switch
+    {
+        "Pending" => "bg-amber-50 text-amber-700",
+        "Completed" => "bg-emerald-50 text-emerald-700",
+        "Cancelled" => "bg-red-50 text-red-700",
+        _ => "bg-slate-50 text-slate-600"
+    };
+}
